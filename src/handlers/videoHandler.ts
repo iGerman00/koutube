@@ -181,6 +181,15 @@ export default {
 			overrideNoThumb = true;
 		}
 
+		// discord fetches the entire file before it shows a video embed and gives up after a few seconds
+		// so a long video ends up with no embed at all, fall back to the thumbnail embed instead
+		const embedStream = info.formatStreams?.find((stream) => stream.itag === String(videoResolution.itag)) ?? formatStream;
+		const streamBytes = estimateStreamBytes(embedStream, info.lengthSeconds);
+		if (!overrideStockPlayer && streamBytes !== null && streamBytes > config.maxEmbedVideoBytes) {
+			overrideStockPlayer = true;
+			overrideNoThumb = false;
+		}
+
 		if (dearrow) {
 			let title = info.title;
 			let thumbnail = info.videoThumbnails[0].url;
@@ -300,6 +309,19 @@ export default {
 		});
 	},
 };
+
+function estimateStreamBytes(stream: { url?: string; bitrate?: string } | null | undefined, lengthSeconds?: number): number | null {
+	if (!stream) return null;
+	try {
+		const clen = Number(new URL(stream.url ?? '').searchParams.get('clen'));
+		if (clen > 0) return clen;
+	} catch {
+		// relative or missing url, fall through to the bitrate estimate
+	}
+	const bitrate = Number(stream.bitrate);
+	if (bitrate > 0 && lengthSeconds && lengthSeconds > 0) return (bitrate * lengthSeconds) / 8;
+	return null;
+}
 
 function renderTemplate(info: VideoEmbedData) {
 	function constructProviderString(info: VideoEmbedData) {

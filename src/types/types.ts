@@ -34,6 +34,7 @@ type FormatStream = {
 	qualityLabel: string;
 	resolution: string;
 	size: string;
+	bitrate?: string;
 };
 
 export type Video = {
@@ -42,6 +43,7 @@ export type Video = {
 	error?: string;
 	videoThumbnails: ThumbnailObject[];
 	description: string;
+	lengthSeconds?: number;
 	publishedText: string;
 	viewCount: number;
 	likeCount: number;

@@ -20,6 +20,7 @@ export const config = {
 	shouldResolveRedirect: false, // controls whether the above is resolved into a /videoplayback URL or kept as a redirect
 
 	enableCompanionPrewarm: true, // warms the companion's player cache while the page is rendered
+	maxEmbedVideoBytes: 25_000_000, // discord downloads the whole mp4 before embedding it and rarely finishes past this; bigger videos get a thumbnail embed
 
 	api_base: getRandomApiInstance(),
 	auth: '',

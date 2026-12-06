@@ -10,6 +10,7 @@ import {
 	renderGenericTemplate,
 	stripTracking,
 	updatePublicCount,
+	warmCompanionFromCachedPage,
 } from './utils';
 import template from './templates/db_listing.html';
 import { config, getRandomApiInstance, isListingBanned, robots } from './constants';
@@ -146,6 +147,24 @@ export default {
 				});
 			}
 
+			// if we fetch oembed, get all params and return them as json
+			// (not cached - before cache check)
+			if (request.url.includes('oembed.json')) {
+				let params: { [key: string]: string } = {};
+
+				// get all params
+				new URL(request.url).searchParams.forEach((value, key) => {
+					params[key] = value;
+				});
+
+				// return them as json
+				return new Response(JSON.stringify(params), {
+					headers: {
+						'Content-Type': 'application/json',
+					},
+				});
+			}
+
 			const MAX_RETRIES = 3;
 			const RETRY_DELAY_MS = 1000;
 
@@ -169,6 +188,10 @@ export default {
 								headers: cache.headers,
 							});
 						}
+						if (cache.headers['Content-Type'] === 'text/html') {
+							const warm = warmCompanionFromCachedPage(cache.response);
+							if (warm) ctx.waitUntil(warm);
+						}
 						return new Response(cache.response, {
 							headers: cache.headers,
 						});
@@ -183,23 +206,6 @@ export default {
 				// if subdomain is img, embedImageHandler
 				if ((urlObj.pathname.startsWith('/img/') || (isApi && urlObj.pathname.startsWith('/api/img/'))) && config.enableImageEmbeds) {
 					return embedImageHandler.handleEmbedImage(request, env, isApi, ctx);
-				}
-
-				// if we fetch oembed, get all params and return them as json
-				if (request.url.includes('oembed.json')) {
-					let params: { [key: string]: string } = {};
-
-					// get all params
-					new URL(request.url).searchParams.forEach((value, key) => {
-						params[key] = value;
-					});
-
-					// return them as json
-					return new Response(JSON.stringify(params), {
-						headers: {
-							'Content-Type': 'application/json',
-						},
-					});
 				}
 
 				let originalPath = request.url.replace(new URL(request.url).origin, '');

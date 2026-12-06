@@ -645,6 +645,15 @@ export async function getDirectUrl(videoId: string, itag: string | number, db?: 
 	}
 }
 
+const CACHED_OG_VIDEO_RE = /<meta property="og:video" content="[^"]*\/latest_version\?id=([a-z0-9_-]{11})&itag=(\d+)/i;
+
+// cached video pages skip handleVideo, pull the id out of the stored og:video and warm from there
+export function warmCompanionFromCachedPage(html: string): Promise<void> | undefined {
+	const match = CACHED_OG_VIDEO_RE.exec(html);
+	if (!match) return undefined;
+	return warmCompanionResolve(match[1], match[2]);
+}
+
 export async function warmCompanionResolve(videoId: string, itag: string | number = 18): Promise<void> {
 	if (!config.enableCompanionPrewarm) return;
 
