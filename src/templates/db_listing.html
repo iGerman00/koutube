@@ -180,8 +180,14 @@
     window.count_entries = 0;
   }
 
+  try {
+    window.cursors = $CURSORS;
+  } catch (e) {
+    window.cursors = { next: '', prev: '' };
+  }
+
   var entriesPerPage = 100;
-  var currentPage = new URLSearchParams(window.location.search).get('page') || 1;
+  var currentPage = parseInt(new URLSearchParams(window.location.search).get('page') || '1', 10) || 1;
 
   var populateEntries = function () {
     var tableContainer = document.querySelector('#table-container');
@@ -209,8 +215,6 @@
       });
       thead.appendChild(trHead);
 
-      var start = (currentPage - 1) * entriesPerPage;
-      var end = start + entriesPerPage;
       var entriesToShow = window.cache_entries;
 
       // Populate table rows
@@ -284,17 +288,20 @@
       prevPageButton.className = 'btn btn-primary m-2';
       prevPageButton.innerText = 'Previous Page';
       prevPageButton.addEventListener('click', function () {
-        window.location.search = `?page=${currentPage - 1}`;
+        var cursor = window.cursors && window.cursors.prev;
+        window.location.search = cursor
+          ? `?page=${currentPage - 1}&before=${encodeURIComponent(cursor)}`
+          : '';
       });
       buttonContainer.appendChild(prevPageButton);
     }
 
-    if (end <= window.count_entries) {
+    if (window.cursors && window.cursors.next) {
       var nextPageButton = document.createElement('button');
       nextPageButton.className = 'btn btn-primary m-2';
       nextPageButton.innerText = 'Next Page';
       nextPageButton.addEventListener('click', function () {
-        window.location.search = `?page=${Number(currentPage) + 1}`;
+        window.location.search = `?page=${currentPage + 1}&after=${encodeURIComponent(window.cursors.next)}`;
       });
       buttonContainer.appendChild(nextPageButton);
     }
@@ -303,8 +310,9 @@
       var pageCounter = document.getElementById('pageCount');
       pageCounter.classList.remove('hidden');
       pageCounter.innerText = `${currentPage} of ${Math.ceil(window.count_entries / entriesPerPage)}`;
+      pageCounter.title = 'Back to the first page';
       pageCounter.onclick = function () {
-        window.location.search = `?page=` + Math.ceil(window.count_entries / entriesPerPage);
+        window.location.search = '';
       };
     }
   };

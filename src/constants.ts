@@ -66,3 +66,14 @@ export const robots = `
 User-agent: *
 Disallow: /
 `;
+
+// fuck facebook so incredibly hard and fuck zuckerberg's lizard face
+export const listingBannedUserAgents = [
+	'facebookexternalhit',
+	'Facebot',
+	'meta-webindexer',
+];
+
+export function isListingBanned(userAgent: string) {
+	return listingBannedUserAgents.some((agent) => userAgent.includes(agent));
+}

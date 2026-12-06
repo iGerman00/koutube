@@ -429,14 +429,39 @@ const PUBLIC_CACHE_FILTER = `
 	AND EntryKey NOT LIKE '__meta:%'
 `;
 
-export async function listCacheEntriesPaginated(db: D1Database, page: number = 1, limit: number = 10) {
+export async function listCacheEntriesPaginated(
+	db: D1Database,
+	page: number = 1,
+	limit: number = 10,
+	after?: string,
+	before?: string
+) {
 	if (!db) {
 		console.error('No database');
 		return { entries: [], total: 0 };
 	}
-	const offset = (page - 1) * limit;
+	if (!Number.isFinite(page) || page < 1) page = 1;
 
 	try {
+		const total = await getCountCacheEntries(db);
+
+		if (!after && !before && (page - 1) * limit >= total) {
+			return { entries: [], total };
+		}
+
+		let filter = PUBLIC_CACHE_FILTER;
+		const params: (string | number)[] = [];
+		let direction = 'ASC';
+
+		if (after) {
+			filter += '	AND EntryKey > ?\n';
+			params.push(after);
+		} else if (before) {
+			filter += '	AND EntryKey < ?\n';
+			params.push(before);
+			direction = 'DESC';
+		}
+
 		const query = `
 		SELECT
 		  EntryKey,
@@ -445,17 +470,17 @@ export async function listCacheEntriesPaginated(db: D1Database, page: number = 1
 		  Expiration,
 		  (Expiration < strftime('%s', 'now')) as Expired
 		FROM CacheEntries
-		${PUBLIC_CACHE_FILTER}
-		ORDER BY EntryKey
-		LIMIT ? OFFSET ?
+		${filter}
+		ORDER BY EntryKey ${direction}
+		LIMIT ?
 	  `;
 
-		const [rows, total] = await Promise.all([
-			db.prepare(query).bind(limit, offset).all(),
-			getCountCacheEntries(db),
-		]);
+		params.push(limit);
+		const rows = await db.prepare(query).bind(...params).all();
 
-		const entries = rows.results.map((row) => {
+		const results = direction === 'DESC' ? [...rows.results].reverse() : rows.results;
+
+		const entries = results.map((row) => {
 			return {
 				name: row.EntryKey as string,
 				cachedOn: row.CachedOn as number,
