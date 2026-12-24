@@ -1,6 +1,6 @@
 <div align="center">
 
-  [![Badge indicating Invidious instance status](https://status.igerman.cc/api/badge/40/status?upColor=%233d843b&pendingColor=b57602&style=for-the-badge&label=Invidious)](https://koutube.com)
+  [![Badge indicating main Invidious instance status](https://status.igerman.cc/api/badge/40/status?upColor=%233d843b&pendingColor=b57602&style=for-the-badge&label=Main%20Invidious)](https://koutube.com)
   [![Badge indicating count of items cached](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fkoutube.com%2Fstatus&query=%24.count&style=for-the-badge&label=Items%20cached&color=%23ff5d5b)](https://koutube.com)
 
 </div>
