@@ -1,7 +1,7 @@
 import { Env, CacheData, ChannelEmbedData } from '../types/types';
 import { config } from '../constants';
 import he from 'he';
-import { getChannelInfo, putCacheEntry, renderGenericTemplate, resolveUrl, isChannelVerified, stripTracking } from '../utils';
+import { getChannelInfo, putCacheEntry, renderGenericTemplate, resolveUrl, isChannelVerified, stripTracking, cacheKeyForRequest } from '../utils';
 
 export default {
 	async handleChannel(request: Request, env: Env, isApi: boolean = false, ctx?: ExecutionContext): Promise<Response> {
@@ -113,7 +113,7 @@ export default {
 					'Cached-On': new Date().toISOString(),
 				},
 			};
-			const promise = putCacheEntry(env.D1_DB, stripTracking(request.url), cacheEntry, config.channelExpireTime);
+			const promise = putCacheEntry(env.D1_DB, cacheKeyForRequest(request.url), cacheEntry, config.channelExpireTime);
 			if (ctx) {
 				ctx.waitUntil(promise);
 			} else {
@@ -136,7 +136,7 @@ export default {
 				'Cached-On': new Date().toISOString(),
 			},
 		};
-		const promise = putCacheEntry(env.D1_DB, stripTracking(request.url), cacheEntry, config.channelExpireTime);
+		const promise = putCacheEntry(env.D1_DB, cacheKeyForRequest(request.url), cacheEntry, config.channelExpireTime);
 		if (ctx) {
 			ctx.waitUntil(promise);
 		} else {

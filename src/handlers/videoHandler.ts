@@ -10,6 +10,8 @@ import {
 	putCacheEntry,
 	renderGenericTemplate,
 	stripTracking,
+	cacheKeyForRequest,
+	isVerifiedPreviewBot,
 	getDirectUrl,
 	warmCompanionResolve,
 } from '../utils';
@@ -70,7 +72,7 @@ export default {
 			});
 		}
 
-		if (ctx && !isApi) ctx.waitUntil(warmCompanionResolve(videoId));
+		if (ctx && !isApi && isVerifiedPreviewBot(request)) ctx.waitUntil(warmCompanionResolve(videoId));
 
 		if (useDirectMode) {
 			// no caching - just a simple redirect to Invidious
@@ -270,7 +272,7 @@ export default {
 					'Cached-On': new Date().toISOString(),
 				},
 			};
-			const promise = putCacheEntry(env.D1_DB, stripTracking(request.url), cacheEntry, config.videoExpireTime);
+			const promise = putCacheEntry(env.D1_DB, cacheKeyForRequest(request.url), cacheEntry, config.videoExpireTime);
 			if (ctx) {
 				ctx.waitUntil(promise);
 			} else {
@@ -293,7 +295,7 @@ export default {
 				'Cached-On': new Date().toISOString(),
 			},
 		};
-		const promise = putCacheEntry(env.D1_DB, stripTracking(request.url), cacheEntry, config.videoExpireTime);
+		const promise = putCacheEntry(env.D1_DB, cacheKeyForRequest(request.url), cacheEntry, config.videoExpireTime);
 		if (ctx) {
 			ctx.waitUntil(promise);
 		} else {

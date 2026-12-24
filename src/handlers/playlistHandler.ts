@@ -1,7 +1,7 @@
 import { Env, CacheData, PlaylistEmbedData } from '../types/types';
 import { config } from '../constants';
 import he from 'he';
-import { getPlaylistInfo, isChannelVerified, isMix, putCacheEntry, renderGenericTemplate, stripTracking } from '../utils';
+import { getPlaylistInfo, isChannelVerified, isMix, putCacheEntry, renderGenericTemplate, stripTracking, cacheKeyForRequest } from '../utils';
 import mixHandler from './mixHandler';
 
 export default {
@@ -113,7 +113,7 @@ export default {
 					'Cached-On': new Date().toISOString(),
 				},
 			};
-			const promise = putCacheEntry(env.D1_DB, stripTracking(request.url), cacheEntry, config.playlistExpireTime);
+			const promise = putCacheEntry(env.D1_DB, cacheKeyForRequest(request.url), cacheEntry, config.playlistExpireTime);
 			if (ctx) {
 				ctx.waitUntil(promise);
 			} else {
@@ -136,7 +136,7 @@ export default {
 				'Cached-On': new Date().toISOString(),
 			},
 		};
-		const promise = putCacheEntry(env.D1_DB, stripTracking(request.url), cacheEntry, config.playlistExpireTime);
+		const promise = putCacheEntry(env.D1_DB, cacheKeyForRequest(request.url), cacheEntry, config.playlistExpireTime);
 		if (ctx) {
 			ctx.waitUntil(promise);
 		} else {

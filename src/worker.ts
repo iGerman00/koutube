@@ -9,8 +9,9 @@ import {
 	listCacheEntriesPaginated,
 	renderGenericTemplate,
 	stripTracking,
+	cacheKeyForRequest,
+	isVerifiedPreviewBot,
 	updatePublicCount,
-	warmCompanionFromCachedPage,
 } from './utils';
 import template from './templates/db_listing.html';
 import { config, getRandomApiInstance, isListingBanned, robots } from './constants';
@@ -34,6 +35,39 @@ URLSearchParams.prototype.getCaseInsensitive = function (param) {
 	}
 	return null;
 };
+
+function isContentPath(pathname: string): boolean {
+	if (pathname.startsWith('/img/')) return true;
+	if (
+		pathname.startsWith('/watch') ||
+		pathname.startsWith('/shorts') ||
+		pathname.startsWith('/embed') ||
+		pathname.startsWith('/live') ||
+		pathname.startsWith('/playlist') ||
+		pathname.startsWith('/channel') ||
+		pathname.startsWith('/c/') ||
+		pathname.startsWith('/@') ||
+		pathname.startsWith('/user/')
+	)
+		return true;
+	return /^\/[A-Za-z0-9_-]{11}$/.test(pathname);
+}
+
+function uncachedRedirectUrl(requestUrl: string): string {
+	const url = new URL(requestUrl);
+	const suffix = url.pathname + url.search;
+	let target: string;
+	if (url.hostname === 'koutu.be' || url.hostname === 'www.koutu.be' || url.hostname === 'youtu.be' || url.hostname === 'www.youtu.be') {
+		target = `https://youtu.be${suffix}`;
+	} else if (url.hostname.startsWith('music.') || url.hostname.startsWith('www.music.')) {
+		target = `https://music.youtube.com${suffix}`;
+	} else if (url.hostname.startsWith('m.')) {
+		target = `https://m.youtube.com${suffix}`;
+	} else {
+		target = `https://www.youtube.com${suffix}`;
+	}
+	return stripTracking(target);
+}
 
 async function withTiming(handler: () => Promise<Response>): Promise<Response> {
 	const startTime = performance.now();
@@ -165,8 +199,7 @@ export default {
 				});
 			}
 
-			const MAX_RETRIES = 3;
-			const RETRY_DELAY_MS = 1000;
+			const MAX_RETRIES = 1;
 
 			for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
 				config.api_base = getRandomApiInstance();
@@ -177,7 +210,7 @@ export default {
 				}
 
 				try {
-					const url = stripTracking(request.url);
+					const url = cacheKeyForRequest(request.url);
 					const cache = await getCacheEntry(env.D1_DB, url);
 					const shouldCache = new URL(request.url).searchParams.getCaseInsensitive('nocache') === null;
 					if (cache && shouldCache) {
@@ -187,10 +220,6 @@ export default {
 							return new Response(binaryData, {
 								headers: cache.headers,
 							});
-						}
-						if (cache.headers['Content-Type'] === 'text/html') {
-							const warm = warmCompanionFromCachedPage(cache.response);
-							if (warm) ctx.waitUntil(warm);
 						}
 						return new Response(cache.response, {
 							headers: cache.headers,
@@ -202,6 +231,18 @@ export default {
 
 				const urlObj = new URL(request.url);
 				const isApi = urlObj.pathname.startsWith('/api');
+
+				// Non-preview-bot requests are cache-only. Generating an uncached
+				// page means calling Invidious, so bounce them to YouTube instead.
+				if (!isApi && isContentPath(urlObj.pathname) && !isVerifiedPreviewBot(request)) {
+					return new Response(null, {
+						status: 302,
+						headers: {
+							Location: uncachedRedirectUrl(request.url),
+							'Cache-Control': 'no-store',
+						},
+					});
+				}
 
 				// if subdomain is img, embedImageHandler
 				if ((urlObj.pathname.startsWith('/img/') || (isApi && urlObj.pathname.startsWith('/api/img/'))) && config.enableImageEmbeds) {
@@ -231,33 +272,27 @@ export default {
 					}
 					return result;
 				} catch (e) {
-					if ((e as Error).message === 'Invidious seems to have died' && attempt < MAX_RETRIES - 1) {
-						console.log({retry_attempt: attempt + 1});
-						await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-						continue;
-					} else {
-						console.error('Error', e);
-						let errorMessage = 'Could not fetch. This response was not cached';
+					console.error('Error', e);
+					let errorMessage = 'Could not fetch. This response was not cached';
 
-						if ((e as Error).message === 'Invidious seems to have died')
-							errorMessage =
-								'Invidious returned an error indicating that YouTube is fighting unofficial access to their API. This response was not cached.';
+					if ((e as Error).message === 'Invidious seems to have died')
+						errorMessage =
+							'Invidious returned an error indicating that YouTube is fighting unofficial access to their API. This response was not cached.';
 
-						if (isApi) {
-							return new Response(JSON.stringify({ error: errorMessage }), {
-								status: 200,
-								headers: { 'Content-Type': 'application/json' },
-							});
-						}
-
-						const template = renderGenericTemplate(errorMessage, config.appLink, request, 'Error');
-						return new Response(template, {
+					if (isApi) {
+						return new Response(JSON.stringify({ error: errorMessage }), {
 							status: 200,
-							headers: {
-								'Content-Type': 'text/html',
-							},
+							headers: { 'Content-Type': 'application/json' },
 						});
 					}
+
+					const template = renderGenericTemplate(errorMessage, config.appLink, request, 'Error');
+					return new Response(template, {
+						status: 200,
+						headers: {
+							'Content-Type': 'text/html',
+						},
+					});
 				}
 			}
 

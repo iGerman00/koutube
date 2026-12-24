@@ -188,6 +188,26 @@ export async function isMix(playlistId: string, request: Request): Promise<boole
 	return isMix;
 }
 
+export function isVerifiedPreviewBot(request: Request): boolean {
+	const cf = request.cf as { botManagement?: { verifiedBot?: boolean }; verifiedBotCategory?: string } | undefined;
+	const category = cf?.verifiedBotCategory;
+	if (category !== undefined) return category === 'Page Preview';
+	return cf?.botManagement?.verifiedBot === true;
+}
+
+// list/index/start_radio do not change the rendered video page, so ignore them
+// when addressing the page cache
+export function cacheKeyForRequest(requestUrl: string): string {
+	const url = new URL(stripTracking(requestUrl));
+	if (url.pathname === '/watch' || url.pathname === '/api/watch' || url.pathname === '/img/watch' || url.pathname === '/api/img/watch') {
+		for (const key of Array.from(url.searchParams.keys())) {
+			const lower = key.toLowerCase();
+			if (lower === 'list' || lower === 'index' || lower === 'start_radio') url.searchParams.delete(key);
+		}
+	}
+	return url.toString();
+}
+
 export function stripTracking(link: string) {
 	const url = new URL(link);
 	url.searchParams.delete('feature');

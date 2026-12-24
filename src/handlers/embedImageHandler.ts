@@ -1,6 +1,6 @@
 import { config } from '../constants';
 import { CacheData, Env, Video } from '../types/types';
-import { putCacheEntry, stripTracking, getVideoInfo, getDearrowThumbnail, getDearrowBranding } from '../utils';
+import { putCacheEntry, stripTracking, getVideoInfo, getDearrowThumbnail, getDearrowBranding, cacheKeyForRequest } from '../utils';
 import puppeteer from '@cloudflare/puppeteer';
 import embedTemplate from '../templates/embed.html';
 
@@ -142,7 +142,7 @@ export default {
 						'Cached-On': new Date().toISOString(),
 					},
 				};
-				const promise = putCacheEntry(env.D1_DB, stripTracking(request.url), cacheEntry, config.imageExpireTime);
+				const promise = putCacheEntry(env.D1_DB, cacheKeyForRequest(request.url), cacheEntry, config.imageExpireTime);
 				if (ctx) {
 					ctx.waitUntil(promise);
 				} else {
@@ -164,7 +164,7 @@ export default {
 				},
 			};
 
-			const promise = putCacheEntry(env.D1_DB, stripTracking(request.url), cacheEntry, config.imageExpireTime);
+			const promise = putCacheEntry(env.D1_DB, cacheKeyForRequest(request.url), cacheEntry, config.imageExpireTime);
 			if (ctx) {
 				ctx.waitUntil(promise);
 			} else {
