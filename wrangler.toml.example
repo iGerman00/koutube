@@ -13,3 +13,7 @@ database_name = "koutube-db"
 
 [triggers]
 crons = ["0 0 * * *"] # Set the frequency at which the DB will be purged of expired keys
+
+# optional second instance for when IV_DOMAIN fails, ask its owner first (see README)
+# [vars]
+# IV_FALLBACK_DOMAIN = "invidious.example.com"

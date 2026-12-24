@@ -25,6 +25,12 @@ export const config = {
 	api_base: getRandomApiInstance(),
 	auth: '',
 
+	// second instance (IV_FALLBACK_DOMAIN), used when the main one fails
+	fallback_base: '',
+	fallbackMaxVideoSeconds: 15 * 60, // no mp4 for most videos longer than this
+	primaryTimeoutMs: 6_000, // how long the main instance can take before the fallback is asked
+	playbackCheckGraceMs: 2_000, // how long a page waits for the main instance's playback check once the metadata is in
+
 	viewEmoji: '&#x1F441;&#xFE0E;', // 👁️
 	likeEmoji: '&#x1F44D;&#xFE0E;', // 👍
 	dislikeEmoji: '&#x1F44E;&#xFE0E;', // 👎

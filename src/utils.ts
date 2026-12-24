@@ -48,6 +48,93 @@ export async function isChannelVerified(channelId: string): Promise<boolean> {
 	return json.authorVerified;
 }
 
+const INVIDIOUS_HEADERS = {
+	// set language to english
+	'Accept-Language': 'en-US,en;q=0.9',
+	'User-Agent': 'Mozilla/5.0 (compatible; Koutube/1.0; +https://github.com/igerman00/koutube)',
+};
+
+// broken instance errors
+const INSTANCE_FAILURE_RE =
+	/please sign in|our community|not a bot|likely blocked|companion|isn't the requested video|connection (refused|reset)|failed to connect|connect error|timed? ?out/i;
+
+let fallbackPausedUntil = 0;
+
+async function fetchFallback<T extends { error?: string }>(path: string): Promise<T | undefined> {
+	if (Date.now() < fallbackPausedUntil) {
+		console.log({ message: `Fallback paused, skipped ${path}`, fallback: 'paused', path, until: new Date(fallbackPausedUntil).toISOString() });
+		return undefined;
+	}
+
+	const url = config.fallback_base + path;
+	const startTime = performance.now();
+	try {
+		// dont send auth!
+		const page = await fetch(url, { headers: INVIDIOUS_HEADERS, signal: AbortSignal.timeout(10_000) });
+		if (page.status === 429 || page.status === 403) {
+			// the owner asked to be told about these, along with the time and url
+			console.error({ message: `Fallback refused with ${page.status}: ${url}`, fallback_refused: page.status, url, time: new Date().toISOString() });
+			if (page.status === 429) {
+				const retryAfter = Number(page.headers.get('Retry-After'));
+				fallbackPausedUntil = Date.now() + (retryAfter > 0 ? retryAfter : 60) * 1000;
+				const until = new Date(fallbackPausedUntil).toISOString();
+				console.error({ message: `Fallback paused until ${until}`, fallback_paused_until: until }); // log visible in CF observability
+			}
+			return undefined;
+		}
+		const json = (await page.json()) as T;
+		if (json.error ? INSTANCE_FAILURE_RE.test(json.error) : !page.ok) {
+			console.error({ message: `Fallback failed: ${json.error ?? page.status}`, fallback_failed: json.error ?? page.status, url });
+			return undefined;
+		}
+		console.log({ message: `Fallback answered ${path}`, fallback: 'api', path, duration: performance.now() - startTime });
+		return json;
+	} catch (e) {
+		console.error({ message: `Fallback failed: ${e}`, fallback_failed: String(e), url });
+		return undefined;
+	}
+}
+
+async function fetchInvidious<T extends { error?: string }>(
+	path: string,
+	{ db, cacheKey, allowFallback = true }: { db?: D1Database; cacheKey?: string; allowFallback?: boolean } = {}
+): Promise<{ json: T; fromFallback: boolean }> {
+	const useFallback = allowFallback && config.fallback_base !== '';
+	let json: T | undefined;
+	let failure: unknown;
+
+	try {
+		const page = await fetch(config.api_base + path, {
+			headers: { ...INVIDIOUS_HEADERS, Authorization: config.auth },
+			signal: useFallback ? AbortSignal.timeout(config.primaryTimeoutMs) : undefined,
+		});
+		if (page.status === 403 || page.status === 401) {
+			throw new Error('Could not fetch from Invidious, access forbidden');
+		}
+		json = (await page.json()) as T;
+		if (json.error ? !INSTANCE_FAILURE_RE.test(json.error) : page.ok) return { json, fromFallback: false };
+		failure = json.error ?? page.status;
+	} catch (e) {
+		failure = e;
+	}
+
+	if (useFallback) {
+		console.error({ message: `Main instance failed: ${failure}`, primary_failed: String(failure), path });
+		// ?nocache skips our cache only for main instance
+		const cached = db && cacheKey ? await getCacheEntry(db, cacheKey) : undefined;
+		if (cached) {
+			console.log({ message: `Main instance failed, used cached metadata for ${path}`, fallback: 'cache', path });
+			const cachedJson = JSON.parse(cached.response) as T & { fromFallback?: boolean };
+			return { json: cachedJson, fromFallback: cachedJson.fromFallback === true };
+		}
+		const fallbackJson = await fetchFallback<T>(path);
+		if (fallbackJson) return { json: fallbackJson, fromFallback: true };
+	}
+
+	if (json) return { json, fromFallback: false };
+	throw failure;
+}
+
 export async function getVideoInfo(videoId: string, db?: D1Database, skipCache: boolean = false): Promise<Video> {
 	if (db && !skipCache) {
 		const cacheKey = `api:v1:videos:${videoId}`;
@@ -58,19 +145,11 @@ export async function getVideoInfo(videoId: string, db?: D1Database, skipCache: 
 		}
 	}
 
-	const page = await fetch(`${config.api_base}/api/v1/videos/${videoId}?hl=en`, {
-		headers: {
-			'Accept-Language': 'en-US,en;q=0.9',
-			'User-Agent': 'Mozilla/5.0 (compatible; Koutube/1.0; +https://github.com/igerman00/koutube)',
-			Authorization: config.auth,
-		},
+	const { json, fromFallback } = await fetchInvidious<Video>(`/api/v1/videos/${videoId}?hl=en`, {
+		db,
+		cacheKey: `api:v1:videos:${videoId}`,
 	});
-
-	if (page.status === 403 || page.status === 401) {
-		throw new Error('Could not fetch video info, access forbidden');
-	}
-
-	const json = (await page.json()) as Video;
+	if (fromFallback) json.fromFallback = true;
 
 	if (db && !json.error) {
 		const cacheKey = `api:v1:videos:${videoId}`;
@@ -97,15 +176,11 @@ export async function getPlaylistInfo(playlistId: string, db?: D1Database, skipC
 		}
 	}
 
-	const page = await fetch(`${config.api_base}/api/v1/playlists/${playlistId}?hl=en`, {
-		headers: {
-			'Accept-Language': 'en-US,en;q=0.9',
-			'User-Agent': 'Mozilla/5.0 (compatible; Koutube/1.0; +https://github.com/igerman00/koutube)',
-			Authorization: config.auth,
-		},
+	const { json } = await fetchInvidious<PlaylistInfo>(`/api/v1/playlists/${playlistId}?hl=en`, {
+		db,
+		cacheKey: `api:v1:playlists:${playlistId}`,
+		allowFallback: !playlistId.startsWith('RD'), // mixes redirect to /mixes, which the fallback does not let us use
 	});
-
-	const json = (await page.json()) as PlaylistInfo;
 
 	if (db && !json.error) {
 		const cacheKey = `api:v1:playlists:${playlistId}`;
@@ -131,15 +206,10 @@ export async function getChannelInfo(channelId: string, db?: D1Database, skipCac
 		}
 	}
 
-	const page = await fetch(`${config.api_base}/api/v1/channels/${channelId}?hl=en`, {
-		headers: {
-			'Accept-Language': 'en-US,en;q=0.9',
-			'User-Agent': 'Mozilla/5.0 (compatible; Koutube/1.0; +https://github.com/igerman00/koutube)',
-			Authorization: config.auth,
-		},
+	const { json } = await fetchInvidious<ChannelInfo>(`/api/v1/channels/${channelId}?hl=en`, {
+		db,
+		cacheKey: `api:v1:channels:${channelId}`,
 	});
-
-	const json = (await page.json()) as ChannelInfo;
 
 	if (db && !json.error) {
 		const cacheKey = `api:v1:channels:${channelId}`;
@@ -157,17 +227,9 @@ export async function getChannelInfo(channelId: string, db?: D1Database, skipCac
 }
 
 export async function resolveUrl(url: string): Promise<ResolvedURL> {
-	const page = await fetch(`${config.api_base}/api/v1/resolveurl?url=${encodeURIComponent(url)}`, {
-		headers: {
-			'Accept-Language': 'en-US,en;q=0.9',
-			'User-Agent': 'Mozilla/5.0 (compatible; Koutube/1.0; +https://github.com/igerman00/koutube)',
-			Authorization: config.auth,
-		},
-	});
-	const json = (await page.json()) as ResolvedURL;
+	const { json } = await fetchInvidious<ResolvedURL>(`/api/v1/resolveurl?url=${encodeURIComponent(url)}`);
 	return json;
 }
-
 
 export async function isMix(playlistId: string, request: Request): Promise<boolean> {
 	// return true; // for testing
@@ -668,24 +730,36 @@ export async function getDirectUrl(videoId: string, itag: string | number, db?: 
 const CACHED_OG_VIDEO_RE = /<meta property="og:video" content="[^"]*\/latest_version\?id=([a-z0-9_-]{11})&itag=(\d+)/i;
 
 // cached video pages skip handleVideo, pull the id out of the stored og:video and warm from there
-export function warmCompanionFromCachedPage(html: string): Promise<void> | undefined {
+export function warmCompanionFromCachedPage(html: string): Promise<boolean | undefined> | undefined {
 	const match = CACHED_OG_VIDEO_RE.exec(html);
 	if (!match) return undefined;
 	return warmCompanionResolve(match[1], match[2]);
 }
 
-export async function warmCompanionResolve(videoId: string, itag: string | number = 18): Promise<void> {
-	if (!config.enableCompanionPrewarm) return;
+export async function warmCompanionResolve(videoId: string, itag: string | number = 18): Promise<boolean | undefined> {
+	if (!config.enableCompanionPrewarm) return undefined;
 
 	try {
-		await fetch(`${config.api_base}/companion/latest_version?id=${videoId}&itag=${itag}&local=false`, {
+		// do not prewarm fallback instance
+		const response = await fetch(`${config.api_base}/companion/latest_version?id=${videoId}&itag=${itag}&local=false`, {
 			headers: {
 				'User-Agent': 'Mozilla/5.0 (compatible; Koutube/1.0; +https://github.com/igerman00/koutube)',
 				Authorization: config.auth,
 			},
 			redirect: 'manual',
+			signal: AbortSignal.timeout(20_000),
 		});
+		return response.status < 400;
 	} catch (e) {
 		console.error('Companion prewarm failed', e);
+		return false;
 	}
+}
+
+// the fallback serves an mp4 made for discord, up to 720p and under 25 MB
+// null for livestreams and long videos, it has no mp4 for those
+export function getFallbackVideoUrl(videoId: string, info: Video): string | null {
+	if (!config.fallback_base || info.liveNow || info.isUpcoming) return null;
+	if (!info.lengthSeconds || info.lengthSeconds > config.fallbackMaxVideoSeconds) return null;
+	return `${config.fallback_base}/embed/${videoId}.mp4`;
 }

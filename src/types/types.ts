@@ -3,6 +3,7 @@ export type Env = {
 	BROWSER: Fetcher;
 	IV_DOMAIN: string;
 	IV_AUTH: string;
+	IV_FALLBACK_DOMAIN?: string;
 };
 
 export type CacheData = {
@@ -58,6 +59,7 @@ export type Video = {
 	isUpcoming: boolean;
 	formatStreams: FormatStream[];
 	isAuthorVerified: boolean;
+	fromFallback?: boolean; // set by us, out of spec
 };
 
 export type RYDResponse = {
@@ -195,6 +197,7 @@ export type ChannelInfo = {
 };
 
 export type ResolvedURL = {
+	error?: string;
 	ucid?: string;
 	videoId?: string;
 	playlistId?: string;

@@ -208,6 +208,7 @@ export default {
 					config.api_base = 'https://' + env.IV_DOMAIN;
 					config.auth = env.IV_AUTH;
 				}
+				config.fallback_base = env.IV_FALLBACK_DOMAIN ? 'https://' + env.IV_FALLBACK_DOMAIN : '';
 
 				try {
 					const url = cacheKeyForRequest(request.url);

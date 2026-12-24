@@ -175,6 +175,12 @@ IV_DOMAIN=invidious.yourdoma.in
 IV_AUTH=YourTok3n
 ```
 
+### Fallback instance
+
+Set `IV_FALLBACK_DOMAIN` to use a second instance whenever the main one is down or can't play a video. Leave it unset for no fallback.
+
+The fallback must serve Discord-ready videos at `/embed/VIDEO_ID.mp4`, which stock Invidious does not support.
+
 ## Development 🧑‍💻
 
 To run Koutube locally for development, simply run:
@@ -222,3 +228,4 @@ Koutube is licensed under the GPL-3.0 License.
 - [Return YouTube Dislike](https://github.com/Anarios/return-youtube-dislike) by [@Anarios](https://github.com/Anarios)
 - [DeArrow](https://dearrow.ajay.app/) by [@ajayyy](https://github.com/ajayyy)
 - [Cloudflare](https://cloudflare.com/), for providing the free and easy-to-use serverless architecture and D1 database API for this project
+- [@chocolatemoo53](https://www.chocolatemoo53.com) for the fallback Invidious instance

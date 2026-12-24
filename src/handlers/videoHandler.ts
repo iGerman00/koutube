@@ -13,6 +13,7 @@ import {
 	cacheKeyForRequest,
 	isVerifiedPreviewBot,
 	getDirectUrl,
+	getFallbackVideoUrl,
 	warmCompanionResolve,
 } from '../utils';
 
@@ -72,7 +73,12 @@ export default {
 			});
 		}
 
-		if (ctx && !isApi && isVerifiedPreviewBot(request)) ctx.waitUntil(warmCompanionResolve(videoId));
+		// doubles as a check that the main instance can play the video at all
+		let playbackCheck: Promise<boolean | undefined> = Promise.resolve(undefined);
+		if (ctx && !isApi && isVerifiedPreviewBot(request)) {
+			playbackCheck = warmCompanionResolve(videoId);
+			ctx.waitUntil(playbackCheck);
+		}
 
 		if (useDirectMode) {
 			// no caching - just a simple redirect to Invidious
@@ -187,7 +193,7 @@ export default {
 		// so a long video ends up with no embed at all, fall back to the thumbnail embed instead
 		const embedStream = info.formatStreams?.find((stream) => stream.itag === String(videoResolution.itag)) ?? formatStream;
 		const streamBytes = estimateStreamBytes(embedStream, info.lengthSeconds);
-		if (!overrideStockPlayer && streamBytes !== null && streamBytes > config.maxEmbedVideoBytes) {
+		if (!info.fromFallback && !overrideStockPlayer && streamBytes !== null && streamBytes > config.maxEmbedVideoBytes) {
 			overrideStockPlayer = true;
 			overrideNoThumb = false;
 		}
@@ -215,7 +221,7 @@ export default {
 			info.videoThumbnails[0].url = thumbnail;
 		}
 
-		const embedData: VideoEmbedData = {
+		let embedData: VideoEmbedData = {
 			appTitle: config.appName,
 			type: info.type,
 			error: info.error,
@@ -239,6 +245,39 @@ export default {
 			rydResponse,
 			isStock: overrideStockPlayer,
 		};
+
+		// point the embed at the fallback's mp4, or at the thumbnail embed if it has none for this video
+		function withFallbackVideo(data: VideoEmbedData): VideoEmbedData {
+			const directUrl = getFallbackVideoUrl(videoId!, info);
+			const embed = directUrl && !data.isStock ? 'video' : 'thumbnail';
+			const reason = info.fromFallback ? 'api' : 'playback';
+			console.log({
+				message: `Fallback ${embed} embed for ${videoId} (main instance ${reason} failed)`,
+				fallback: embed,
+				videoId,
+				reason,
+				lengthSeconds: info.lengthSeconds,
+				liveNow: info.liveNow,
+			});
+			if (directUrl) return { ...data, directUrl };
+			return { ...data, directUrl: null, isStock: true, bestThumbnail: info.videoThumbnails[0].url };
+		}
+
+		const playsFromPrimary = !info.fromFallback && !embedData.isLive && !embedData.isStock;
+		let checkPlaybackLater = false;
+		if (info.fromFallback) {
+			embedData = withFallbackVideo(embedData);
+		} else if (config.fallback_base && playsFromPrimary) {
+			const playable = await Promise.race([
+				playbackCheck,
+				new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), config.playbackCheckGraceMs)),
+			]);
+			if (playable === false) {
+				console.error({ message: `Main instance can't play ${videoId}`, primary_playback_failed: videoId });
+				embedData = withFallbackVideo(embedData);
+			}
+			checkPlaybackLater = playable === 'pending';
+		}
 
 		if (isApi) {
 			const apiResponse = {
@@ -288,14 +327,24 @@ export default {
 
 		const html = renderTemplate(embedData);
 
-		const cacheEntry: CacheData = {
-			response: html,
-			headers: {
-				'Content-Type': 'text/html',
-				'Cached-On': new Date().toISOString(),
-			},
+		const savePage = (response: string) => {
+			const cacheEntry: CacheData = {
+				response,
+				headers: {
+					'Content-Type': 'text/html',
+					'Cached-On': new Date().toISOString(),
+				},
+			};
+			return putCacheEntry(env.D1_DB, cacheKeyForRequest(request.url), cacheEntry, config.videoExpireTime);
 		};
-		const promise = putCacheEntry(env.D1_DB, cacheKeyForRequest(request.url), cacheEntry, config.videoExpireTime);
+		// if the check fails after this page is sent, cache the fallback version so a dead link isn't kept for a week
+		const promise = checkPlaybackLater
+			? playbackCheck.then((playable) => {
+					if (playable !== false) return savePage(html);
+					console.error({ message: `Main instance can't play ${videoId}, found out after the page was sent`, primary_playback_failed: videoId, late: true });
+					return savePage(renderTemplate(withFallbackVideo(embedData)));
+				})
+			: savePage(html);
 		if (ctx) {
 			ctx.waitUntil(promise);
 		} else {
